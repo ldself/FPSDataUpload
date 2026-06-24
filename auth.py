@@ -101,10 +101,10 @@ def acquire_token(code: str, state: str) -> dict | None:
     """Exchange an auth code for tokens after verifying the CSRF state.
 
     Returns:
-        None                              – CSRF state was invalid or not found.
-        dict with "error" key             – MSAL authentication error; caller may
+        None                              = CSRF state was invalid or not found.
+        dict with "error" key             = MSAL authentication error; caller may
                                             display result["error_description"].
-        dict with "access_token" key      – success.
+        dict with "access_token" key      = success.
     """
     if not _consume_state(state):
         return None
