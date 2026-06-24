@@ -120,7 +120,7 @@ def acquire_token(code: str, state: str) -> dict | None:
 
 
 def get_user_claims() -> dict:
-    """Return the signed-in user's ID token claims, or {} if not signed in."""
+    """Return the signed-in user's identity claims, or {} if not signed in."""
     cache = _load_cache()
     app = _build_app(cache)
     accounts = app.get_accounts()
@@ -128,9 +128,17 @@ def get_user_claims() -> dict:
         return {}
     result = app.acquire_token_silent(scopes=config.GRAPH_SCOPES, account=accounts[0])
     _save_cache(cache)
-    if not result:
+    if not result or "access_token" not in result:
         return {}
-    return result.get("id_token_claims", {})
+    # id_token_claims is absent when MSAL returns a cached access token without
+    # re-issuing an ID token; fall back to the account username so callers get a
+    # non-empty dict as proof of authentication.
+    claims = result.get("id_token_claims") or {}
+    if not claims:
+        username = accounts[0].get("username") or ""
+        if username:
+            claims = {"preferred_username": username}
+    return claims
 
 
 def sign_out() -> None:
