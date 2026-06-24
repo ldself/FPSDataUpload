@@ -1,3 +1,26 @@
+# =============================================================================
+# CI/CD TEAM — ACTION REQUIRED
+# =============================================================================
+# This workflow deploys to Azure App Service. Before it will run successfully,
+# the CI/CD team must configure the following GitHub repository secrets
+# (Settings → Secrets and variables → Actions). Do NOT commit real values here.
+#
+# ── Default path: OIDC federated credentials (recommended) ──────────────────
+#   AZURE_CLIENT_ID        App registration (service principal) client ID
+#   AZURE_TENANT_ID        Entra tenant (directory) ID
+#   AZURE_SUBSCRIPTION_ID  Azure subscription ID
+#   AZURE_APP_NAME         App Service resource name to deploy to
+#
+#   The app registration must also have a federated credential configured:
+#     Subject: repo:<org>/<repo>:ref:refs/heads/main
+#
+# ── Alternative path: publish profile ───────────────────────────────────────
+#   AZURE_APP_NAME         App Service resource name
+#   AZURE_PUBLISH_PROFILE  Full XML contents of the App Service publish profile
+#
+#   To switch to this path, see the commented block at the bottom of this file.
+# =============================================================================
+
 name: Deploy to Azure App Service
 
 on:
@@ -14,10 +37,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
@@ -27,24 +50,19 @@ jobs:
       - name: Lint
         run: pip install "ruff>=0.6.2" && ruff check .
 
-      # OIDC login — requires GitHub repo secrets:
-      #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
-      # These are supplied by the CI/CD team; do NOT commit values here.
+      - name: Test
+        run: |
+          if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
+          if [ -d tests ]; then python -m pytest tests/ --tb=short; fi
+
+      # Azure login — OIDC federated credentials (default)
+      # Requires secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
       - name: Azure login (OIDC)
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      # Uncomment and replace the OIDC login step above to use a publish profile:
-      #
-      # - name: Deploy via publish profile
-      #   uses: azure/webapps-deploy@v3
-      #   with:
-      #     app-name: ${{ secrets.AZURE_APP_NAME }}
-      #     publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE }}
-      #     package: .
 
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3
@@ -55,3 +73,24 @@ jobs:
             python -m streamlit run app.py
             --server.port 8000
             --server.address 0.0.0.0
+
+# =============================================================================
+# ALTERNATIVE: publish profile (replace the OIDC steps above)
+# =============================================================================
+# If using a publish profile instead of OIDC:
+#   1. Remove the top-level `permissions` block (id-token: write is not needed).
+#   2. Delete the "Azure login (OIDC)" step.
+#   3. Replace "Deploy to App Service" with the step below.
+#   4. Add repo secret: AZURE_PUBLISH_PROFILE (full publish-profile XML).
+#
+#     - name: Deploy via publish profile
+#       uses: azure/webapps-deploy@v3
+#       with:
+#         app-name: ${{ secrets.AZURE_APP_NAME }}
+#         publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE }}
+#         package: .
+#         startup-command: >
+#           python -m streamlit run app.py
+#           --server.port 8000
+#           --server.address 0.0.0.0
+# =============================================================================
