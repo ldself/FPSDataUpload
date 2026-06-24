@@ -1,1 +1,4 @@
--r requirements-dev.txt
+streamlit==1.38.0
+msal==1.31.0
+requests==2.32.3
+python-dotenv==1.0.1

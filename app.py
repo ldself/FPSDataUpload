@@ -1,0 +1,112 @@
+"""Streamlit UI — three states: unauthenticated, success, failure."""
+from __future__ import annotations
+
+import streamlit as st
+
+import auth
+import graph
+
+
+st.set_page_config(page_title="Entra Profile", page_icon="🔐", layout="centered")
+
+# ── Read redirect params (populated by MSAL after sign-in) ────────────────────
+params = st.query_params
+auth_code: str | None = params.get("code")
+auth_state: str | None = params.get("state")
+auth_error: str | None = params.get("error")
+auth_error_desc: str = params.get("error_description", "")
+
+# ── Process incoming redirect ─────────────────────────────────────────────────
+if auth_error:
+    st.session_state["sign_in_error"] = auth_error_desc or auth_error
+    st.query_params.clear()
+elif auth_code and auth_state:
+    result = auth.acquire_token(code=auth_code, state=auth_state)
+    st.query_params.clear()
+    if result is None:
+        st.session_state["sign_in_error"] = (
+            "Token exchange failed or invalid CSRF state. Please try signing in again."
+        )
+
+# ── Route to the correct page ─────────────────────────────────────────────────
+claims = auth.get_user_claims()
+
+if st.session_state.get("sign_in_error"):
+    # ── Failure ───────────────────────────────────────────────────────────────
+    st.title("Sign-in failed")
+    st.error(st.session_state["sign_in_error"])
+    if st.button("Try again"):
+        del st.session_state["sign_in_error"]
+        st.rerun()
+
+elif not claims:
+    # ── Unauthenticated ───────────────────────────────────────────────────────
+    st.title("Welcome")
+    st.write("Sign in with your company Microsoft account to view your Entra profile.")
+    sign_in_url = auth.get_authorization_url()
+    st.link_button("Sign in with Microsoft", sign_in_url)
+
+else:
+    # ── Authenticated — fetch and render profile ──────────────────────────────
+    st.title("Profile")
+
+    token = auth.get_graph_token()
+    if not token:
+        st.warning("Signed in, but could not retrieve a Graph token. Try signing in again.")
+    else:
+        profile = graph.get_profile(token)
+        me = profile["me"]
+
+        # Header: photo + name / title / dept
+        col_photo, col_name = st.columns([1, 3])
+        with col_photo:
+            if profile["photo"]:
+                st.image(profile["photo"], width=100)
+        with col_name:
+            display_name = me.get("displayName") or claims.get("name", "")
+            st.subheader(display_name)
+            if me.get("jobTitle"):
+                st.write(me["jobTitle"])
+            if me.get("department"):
+                st.caption(me["department"])
+
+        st.divider()
+
+        # Key fields
+        phone = me.get("mobilePhone") or next(iter(me.get("businessPhones") or []), None)
+        key_fields = {
+            "Email": me.get("mail") or me.get("userPrincipalName"),
+            "Phone": phone,
+            "Office": me.get("officeLocation"),
+            "Company": me.get("companyName"),
+            "Employee ID": me.get("employeeId"),
+            "Preferred language": me.get("preferredLanguage"),
+        }
+        for label, value in key_fields.items():
+            if value:
+                st.write(f"**{label}:** {value}")
+
+        # Manager and group membership
+        if profile["manager"] or profile["groups"]:
+            with st.expander("More details"):
+                if profile["manager"]:
+                    mgr = profile["manager"]
+                    mgr_line = mgr.get("displayName", "")
+                    if mgr.get("mail"):
+                        mgr_line += f" — {mgr['mail']}"
+                    st.write(f"**Manager:** {mgr_line}")
+                if profile["groups"]:
+                    st.write("**Groups:**")
+                    for g in profile["groups"]:
+                        st.write(f"- {g}")
+
+        # Surfaced errors (partial data)
+        if profile["errors"]:
+            with st.expander("Some profile data could not be loaded"):
+                for err in profile["errors"]:
+                    st.caption(err)
+
+    if st.button("Sign out"):
+        for key in list(st.session_state.keys()):
+            del st.session_state[key]
+        st.rerun()

@@ -1,0 +1,144 @@
+"""MSAL authorization-code flow.
+
+Token cache and CSRF state are stored in temp files because Streamlit
+WebSocket sessions don't survive a browser redirect (OAuth flow navigates
+away from the app and back, creating a new session each time).
+"""
+from __future__ import annotations
+
+import json
+import secrets
+import tempfile
+from pathlib import Path
+
+import msal
+
+import config
+
+
+# ── Paths for server-side persistence across the OAuth redirect ────────────────
+_CACHE_FILE = Path(tempfile.gettempdir()) / "fps_msal_token_cache.bin"
+# Pending states: {state_value: True}. Cleaned up after use.
+_STATE_FILE = Path(tempfile.gettempdir()) / "fps_msal_states.json"
+
+
+# ── Token cache helpers ────────────────────────────────────────────────────────
+
+def _load_cache() -> msal.SerializableTokenCache:
+    cache = msal.SerializableTokenCache()
+    if _CACHE_FILE.exists():
+        cache.deserialize(_CACHE_FILE.read_text(encoding="utf-8"))
+    return cache
+
+
+def _save_cache(cache: msal.SerializableTokenCache) -> None:
+    if cache.has_state_changed:
+        _CACHE_FILE.write_text(cache.serialize(), encoding="utf-8")
+
+
+# ── CSRF state helpers ─────────────────────────────────────────────────────────
+
+def _register_state(state: str) -> None:
+    store: dict[str, bool] = {}
+    if _STATE_FILE.exists():
+        try:
+            store = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    store[state] = True
+    _STATE_FILE.write_text(json.dumps(store), encoding="utf-8")
+
+
+def _consume_state(state: str) -> bool:
+    """Return True and remove the state if it was registered; False otherwise."""
+    if not _STATE_FILE.exists():
+        return False
+    try:
+        store: dict[str, bool] = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    if state not in store:
+        return False
+    del store[state]
+    _STATE_FILE.write_text(json.dumps(store), encoding="utf-8")
+    return True
+
+
+# ── App factory ────────────────────────────────────────────────────────────────
+
+def _build_app(cache: msal.SerializableTokenCache) -> msal.ConfidentialClientApplication:
+    # Prefer managed identity (no stored secret) when AZURE_CLIENT_SECRET is not set.
+    # Requires MSAL Python >= 1.29 and a system-assigned managed identity on App Service.
+    if config.AZURE_CLIENT_SECRET:
+        credential: str | msal.SystemAssignedManagedIdentity = config.AZURE_CLIENT_SECRET
+    else:
+        credential = msal.SystemAssignedManagedIdentity()
+
+    return msal.ConfidentialClientApplication(
+        client_id=config.AZURE_CLIENT_ID,
+        client_credential=credential,
+        authority=config.AUTHORITY,
+        token_cache=cache,
+    )
+
+
+# ── Public interface ───────────────────────────────────────────────────────────
+
+def get_authorization_url() -> str:
+    """Return the MSAL authorization URL. Registers a CSRF state token server-side."""
+    state = secrets.token_urlsafe(16)
+    _register_state(state)
+    cache = _load_cache()
+    app = _build_app(cache)
+    return app.get_authorization_request_url(
+        scopes=config.GRAPH_SCOPES,
+        state=state,
+        redirect_uri=config.REDIRECT_URI,
+    )
+
+
+def acquire_token(code: str, state: str) -> dict | None:
+    """Exchange an auth code for tokens after verifying the CSRF state.
+
+    Returns the MSAL result dict on success, or None on failure.
+    """
+    if not _consume_state(state):
+        return None
+    cache = _load_cache()
+    app = _build_app(cache)
+    result = app.acquire_token_by_authorization_code(
+        code=code,
+        scopes=config.GRAPH_SCOPES,
+        redirect_uri=config.REDIRECT_URI,
+    )
+    _save_cache(cache)
+    if "error" in result:
+        return None
+    return result
+
+
+def get_user_claims() -> dict:
+    """Return the signed-in user's ID token claims, or {} if not signed in."""
+    cache = _load_cache()
+    app = _build_app(cache)
+    accounts = app.get_accounts()
+    if not accounts:
+        return {}
+    result = app.acquire_token_silent(scopes=config.GRAPH_SCOPES, account=accounts[0])
+    if not result:
+        return {}
+    return result.get("id_token_claims", {})
+
+
+def get_graph_token() -> str | None:
+    """Return a valid Graph access token from the cache, or None."""
+    cache = _load_cache()
+    app = _build_app(cache)
+    accounts = app.get_accounts()
+    if not accounts:
+        return None
+    result = app.acquire_token_silent(scopes=config.GRAPH_SCOPES, account=accounts[0])
+    _save_cache(cache)
+    if not result or "access_token" not in result:
+        return None
+    return result["access_token"]
