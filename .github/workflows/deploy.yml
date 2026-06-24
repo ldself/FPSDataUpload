@@ -6,10 +6,14 @@
 # (Settings → Secrets and variables → Actions). Do NOT commit real values here.
 #
 # ── Default path: OIDC federated credentials (recommended) ──────────────────
-#   AZURE_CLIENT_ID        App registration (service principal) client ID
-#   AZURE_TENANT_ID        Entra tenant (directory) ID
-#   AZURE_SUBSCRIPTION_ID  Azure subscription ID
-#   AZURE_APP_NAME         App Service resource name to deploy to
+#   AZURE_DEPLOY_CLIENT_ID        GitHub Actions service principal client ID
+#   AZURE_DEPLOY_TENANT_ID        Entra tenant (directory) ID
+#   AZURE_DEPLOY_SUBSCRIPTION_ID  Azure subscription ID
+#   AZURE_APP_NAME                App Service resource name to deploy to
+#
+#   Note: these use the AZURE_DEPLOY_* prefix to distinguish the deployment
+#   service principal from the app's own MSAL credentials (AZURE_CLIENT_ID
+#   and AZURE_TENANT_ID in .env / App Service application settings).
 #
 #   The app registration must also have a federated credential configured:
 #     Subject: repo:<org>/<repo>:ref:refs/heads/main
@@ -60,9 +64,9 @@ jobs:
       - name: Azure login (OIDC)
         uses: azure/login@v3
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_DEPLOY_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_DEPLOY_SUBSCRIPTION_ID }}
 
       - name: Deploy to App Service
         uses: azure/webapps-deploy@v3

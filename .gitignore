@@ -115,6 +115,7 @@ celerybeat-schedule
 # Environments
 .env
 .venv
+infra/.env.infra
 env/
 venv/
 ENV/
