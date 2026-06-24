@@ -100,7 +100,11 @@ def get_authorization_url() -> str:
 def acquire_token(code: str, state: str) -> dict | None:
     """Exchange an auth code for tokens after verifying the CSRF state.
 
-    Returns the MSAL result dict on success, or None on failure.
+    Returns:
+        None                              – CSRF state was invalid or not found.
+        dict with "error" key             – MSAL authentication error; caller may
+                                            display result["error_description"].
+        dict with "access_token" key      – success.
     """
     if not _consume_state(state):
         return None
@@ -112,9 +116,7 @@ def acquire_token(code: str, state: str) -> dict | None:
         redirect_uri=config.REDIRECT_URI,
     )
     _save_cache(cache)
-    if "error" in result:
-        return None
-    return result
+    return result  # caller checks for "error" key; None means CSRF failure only
 
 
 def get_user_claims() -> dict:
@@ -125,9 +127,19 @@ def get_user_claims() -> dict:
     if not accounts:
         return {}
     result = app.acquire_token_silent(scopes=config.GRAPH_SCOPES, account=accounts[0])
+    _save_cache(cache)
     if not result:
         return {}
     return result.get("id_token_claims", {})
+
+
+def sign_out() -> None:
+    """Remove all cached accounts and their tokens from the server-side cache."""
+    cache = _load_cache()
+    app = _build_app(cache)
+    for account in app.get_accounts():
+        app.remove_account(account)
+    _save_cache(cache)
 
 
 def get_graph_token() -> str | None:

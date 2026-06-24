@@ -25,8 +25,11 @@ elif auth_code and auth_state:
     st.query_params.clear()
     if result is None:
         st.session_state["sign_in_error"] = (
-            "Token exchange failed or invalid CSRF state. Please try signing in again."
+            "Sign-in session expired or invalid. Please try signing in again."
         )
+    elif "error" in result:
+        desc = result.get("error_description") or result.get("error", "Unknown error")
+        st.session_state["sign_in_error"] = f"Microsoft sign-in error: {desc}"
 
 # ── Route to the correct page ─────────────────────────────────────────────────
 claims = auth.get_user_claims()
@@ -107,6 +110,7 @@ else:
                     st.caption(err)
 
     if st.button("Sign out"):
+        auth.sign_out()
         for key in list(st.session_state.keys()):
             del st.session_state[key]
         st.rerun()
