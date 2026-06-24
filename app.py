@@ -51,7 +51,7 @@ elif not claims:
 
 else:
     # ── Authenticated — fetch and render profile ──────────────────────────────
-    st.title("Profile")
+    st.title("Success")
 
     token = auth.get_graph_token()
     if not token:
@@ -89,19 +89,57 @@ else:
             if value:
                 st.write(f"**{label}:** {value}")
 
-        # Manager and group membership
-        if profile["manager"] or profile["groups"]:
-            with st.expander("More details"):
-                if profile["manager"]:
-                    mgr = profile["manager"]
-                    mgr_line = mgr.get("displayName", "")
-                    if mgr.get("mail"):
-                        mgr_line += f" — {mgr['mail']}"
-                    st.write(f"**Manager:** {mgr_line}")
-                if profile["groups"]:
-                    st.write("**Groups:**")
-                    for g in profile["groups"]:
-                        st.write(f"- {g}")
+        # Expandable details: manager, groups, address, account info, on-prem, metadata
+        with st.expander("More details"):
+            if profile["manager"]:
+                mgr = profile["manager"]
+                mgr_line = mgr.get("displayName", "")
+                if mgr.get("mail"):
+                    mgr_line += f" — {mgr['mail']}"
+                st.write(f"**Manager:** {mgr_line}")
+
+            if profile["groups"]:
+                st.write("**Groups:**")
+                for g in profile["groups"]:
+                    type_label = g["type"].rsplit(".", 1)[-1] if g["type"] else ""
+                    suffix = f" ({type_label})" if type_label else ""
+                    display = g["displayName"] or g["id"]
+                    st.write(f"- {display}{suffix}")
+
+            addr_fields = {
+                "Street": me.get("streetAddress"),
+                "City": me.get("city"),
+                "State/Province": me.get("state"),
+                "Postal code": me.get("postalCode"),
+                "Country": me.get("country"),
+            }
+            if any(addr_fields.values()):
+                st.write("**Address:**")
+                for label, val in addr_fields.items():
+                    if val:
+                        st.write(f"- {label}: {val}")
+
+            extra_str_fields = {
+                "User type": me.get("userType"),
+                "Fax": me.get("faxNumber"),
+                "IM addresses": ", ".join(me["imAddresses"]) if me.get("imAddresses") else None,
+            }
+            for label, val in extra_str_fields.items():
+                if val:
+                    st.write(f"**{label}:** {val}")
+            if me.get("accountEnabled") is not None:
+                st.write(f"**Account enabled:** {'Yes' if me['accountEnabled'] else 'No'}")
+
+            on_prem_fields = {
+                "On-prem SAM account": me.get("onPremisesSamAccountName"),
+                "On-prem UPN": me.get("onPremisesUserPrincipalName"),
+                "Last on-prem sync": me.get("onPremisesLastSyncDateTime"),
+            }
+            for label, val in on_prem_fields.items():
+                if val:
+                    st.write(f"**{label}:** {val}")
+            if me.get("createdDateTime"):
+                st.write(f"**Account created:** {me['createdDateTime']}")
 
         # Surfaced errors (partial data)
         if profile["errors"]:
