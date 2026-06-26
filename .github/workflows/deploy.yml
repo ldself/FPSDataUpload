@@ -59,8 +59,11 @@ jobs:
           if [ -f requirements-dev.txt ]; then pip install -r requirements-dev.txt; fi
           if [ -d tests ]; then python -m pytest tests/ --tb=short; fi
 
+      - name: Build deployment package
+        run: zip -j /tmp/deploy.zip app.py auth.py graph.py config.py requirements.txt
+
       # Azure login — OIDC federated credentials (default)
-      # Requires secrets: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+      # Requires secrets: AZURE_DEPLOYCLIENT_ID, AZURE_DEPLOY_TENANT_ID, AZURE_DEPLOY_SUBSCRIPTION_ID
       - name: Azure login (OIDC)
         uses: azure/login@v3
         with:
@@ -72,11 +75,22 @@ jobs:
         uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ secrets.AZURE_APP_NAME }}
-          package: .
+          package: /tmp/deploy.zip
           startup-command: >
             python -m streamlit run app.py
             --server.port 8000
             --server.address 0.0.0.0
+
+      - name: Verify app started
+        run: |
+          URL="https://${{ secrets.AZURE_APP_NAME }}.azurewebsites.net/_stcore/health"
+          for i in $(seq 1 10); do
+            STATUS=$(curl -s "$URL")
+            if [ "$STATUS" = "ok" ]; then echo "Streamlit is up"; exit 0; fi
+            echo "Attempt $i: response='$STATUS' — waiting 15s"
+            sleep 15
+          done
+          echo "Streamlit did not report healthy after 150s" && exit 1
 
 # =============================================================================
 # ALTERNATIVE: publish profile (replace the OIDC steps above)
@@ -92,7 +106,7 @@ jobs:
 #       with:
 #         app-name: ${{ secrets.AZURE_APP_NAME }}
 #         publish-profile: ${{ secrets.AZURE_PUBLISH_PROFILE }}
-#         package: .
+#         package: /tmp/deploy.zip
 #         startup-command: >
 #           python -m streamlit run app.py
 #           --server.port 8000
