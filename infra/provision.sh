@@ -3,7 +3,7 @@
 #
 # What this creates:
 #   - Resource group
-#   - Linux App Service Plan (B1)
+#   - Linux App Service Plan (B2)
 #   - App Service (Python 3.11) with system-assigned managed identity
 #   - Entra app registration (for MSAL OAuth2 auth-code flow)
 #   - Service principal for that registration
@@ -106,7 +106,7 @@ else
 fi
 
 # =============================================================================
-# APP SERVICE PLAN (Linux, B1)
+# APP SERVICE PLAN (Linux, B2)
 # =============================================================================
 
 echo "=== App Service Plan: $INFRA_APP_SERVICE_PLAN ==="
@@ -118,10 +118,10 @@ else
     az appservice plan create \
         --name "$INFRA_APP_SERVICE_PLAN" \
         --resource-group "$INFRA_RESOURCE_GROUP" \
-        --sku B1 \
+        --sku B2 \
         --is-linux \
         --output none
-    echo "  Created (Linux, B1)."
+    echo "  Created (Linux, B2)."
 fi
 
 # =============================================================================
@@ -252,6 +252,9 @@ az webapp config appsettings set \
         AZURE_CLIENT_ID="$MSAL_CLIENT_ID" \
         REDIRECT_URI="$APP_URL" \
         GRAPH_SCOPES="User.Read" \
+        WEBSITES_PORT=8000 \
+        SCM_DO_BUILD_DURING_DEPLOYMENT=true \
+        WEBSITES_CONTAINER_START_TIME_LIMIT=1800 \
     --output none
 echo "  Set: AZURE_TENANT_ID, AZURE_CLIENT_ID, REDIRECT_URI, GRAPH_SCOPES"
 echo "  NOTE: AZURE_CLIENT_SECRET is intentionally not set — managed identity is used."

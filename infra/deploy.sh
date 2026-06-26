@@ -43,9 +43,9 @@ INCLUDE_FILES=(
     "$ROOT/graph.py"
     "$ROOT/config.py"
     "$ROOT/requirements.txt"
-    "$ROOT/.env.example"
-    "$ROOT/README.md"
 )
+#    "$ROOT/.env.example"
+#    "$ROOT/README.md"
 
 # =============================================================================
 # PREFLIGHT CHECKS
@@ -135,6 +135,7 @@ az webapp deploy \
     --src-path "$DEPLOY_ZIP" \
     --type zip \
     --async false \
+    --clean true \
     --output none
 echo "  Deployment complete."
 
@@ -158,3 +159,7 @@ timeout 30 az webapp log tail \
 
 echo ""
 echo "  Done. Open $APP_URL in a browser to verify."
+
+# logs
+# az webapp log deployment show -g fps-dataupload-rg -n fps-dataupload-app
+# az webapp log tail -g fps-dataupload-rg -n fps-dataupload-app
