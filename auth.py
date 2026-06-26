@@ -7,13 +7,42 @@ away from the app and back, creating a new session each time).
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import tempfile
 from pathlib import Path
 
 import msal
+import requests as _requests
 
 import config
+
+
+def _get_managed_identity_assertion() -> str:
+    """Return a managed identity token for use as a client_assertion.
+
+    On App Service, IDENTITY_ENDPOINT and IDENTITY_HEADER are injected by the
+    platform. We request a token for api://AzureADTokenExchange so that Entra
+    will accept it as a federated identity credential for the app registration.
+    """
+    endpoint = os.environ.get("IDENTITY_ENDPOINT")
+    header = os.environ.get("IDENTITY_HEADER")
+    if endpoint and header:
+        resp = _requests.get(
+            endpoint,
+            headers={"X-IDENTITY-HEADER": header},
+            params={"resource": "api://AzureADTokenExchange", "api-version": "2019-08-01"},
+            timeout=5,
+        )
+    else:
+        resp = _requests.get(
+            "http://169.254.169.254/metadata/identity/oauth2/token",
+            headers={"Metadata": "true"},
+            params={"resource": "api://AzureADTokenExchange", "api-version": "2018-02-01"},
+            timeout=5,
+        )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
 
 
 # ── Paths for server-side persistence across the OAuth redirect ────────────────
@@ -67,12 +96,12 @@ def _consume_state(state: str) -> bool:
 # ── App factory ────────────────────────────────────────────────────────────────
 
 def _build_app(cache: msal.SerializableTokenCache) -> msal.ConfidentialClientApplication:
-    # Prefer managed identity (no stored secret) when AZURE_CLIENT_SECRET is not set.
-    # Requires MSAL Python >= 1.29 and a system-assigned managed identity on App Service.
+    # Prefer workload identity federation (no stored secret) when AZURE_CLIENT_SECRET
+    # is not set. Passes a callable so MSAL fetches a fresh assertion on each use.
     if config.AZURE_CLIENT_SECRET:
-        credential: str | msal.SystemAssignedManagedIdentity = config.AZURE_CLIENT_SECRET
+        credential: str | dict = config.AZURE_CLIENT_SECRET
     else:
-        credential = msal.SystemAssignedManagedIdentity()
+        credential = {"client_assertion": _get_managed_identity_assertion}
 
     return msal.ConfidentialClientApplication(
         client_id=config.AZURE_CLIENT_ID,
