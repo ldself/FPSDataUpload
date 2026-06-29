@@ -10,6 +10,7 @@ import json
 import os
 import secrets
 import tempfile
+import time
 from pathlib import Path
 
 import msal
@@ -47,8 +48,16 @@ def _get_managed_identity_assertion() -> str:
 
 # ── Paths for server-side persistence across the OAuth redirect ────────────────
 _CACHE_FILE = Path(tempfile.gettempdir()) / "fps_msal_token_cache.bin"
-# Pending states: {state_value: True}. Cleaned up after use.
+# Pending states: {state_value: unix_timestamp}. Cleaned up after use.
 _STATE_FILE = Path(tempfile.gettempdir()) / "fps_msal_states.json"
+_STATE_MAX_AGE = 900  # 15 minutes; OAuth codes expire well before this
+
+
+def _write_secure(path: Path, data: str) -> None:
+    """Write data to path with mode 0o600 (owner read/write only)."""
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(data)
 
 
 # ── Token cache helpers ────────────────────────────────────────────────────────
@@ -62,35 +71,39 @@ def _load_cache() -> msal.SerializableTokenCache:
 
 def _save_cache(cache: msal.SerializableTokenCache) -> None:
     if cache.has_state_changed:
-        _CACHE_FILE.write_text(cache.serialize(), encoding="utf-8")
+        _write_secure(_CACHE_FILE, cache.serialize())
 
 
 # ── CSRF state helpers ─────────────────────────────────────────────────────────
 
 def _register_state(state: str) -> None:
-    store: dict[str, bool] = {}
+    store: dict[str, float] = {}
     if _STATE_FILE.exists():
         try:
             store = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
         except Exception:
             pass
-    store[state] = True
-    _STATE_FILE.write_text(json.dumps(store), encoding="utf-8")
+    now = time.time()
+    store = {k: v for k, v in store.items() if now - v < _STATE_MAX_AGE}
+    store[state] = now
+    _write_secure(_STATE_FILE, json.dumps(store))
 
 
 def _consume_state(state: str) -> bool:
-    """Return True and remove the state if it was registered; False otherwise."""
+    """Return True and remove the state if it was registered and not expired; False otherwise."""
     if not _STATE_FILE.exists():
         return False
     try:
-        store: dict[str, bool] = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
+        store: dict[str, float] = json.loads(_STATE_FILE.read_text(encoding="utf-8"))
     except Exception:
         return False
     if state not in store:
         return False
+    now = time.time()
+    expired = now - store[state] >= _STATE_MAX_AGE
     del store[state]
-    _STATE_FILE.write_text(json.dumps(store), encoding="utf-8")
-    return True
+    _write_secure(_STATE_FILE, json.dumps(store))
+    return not expired
 
 
 # ── App factory ────────────────────────────────────────────────────────────────

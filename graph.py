@@ -5,7 +5,11 @@ a field, scope, or endpoint is unavailable. Never raises to the UI.
 """
 from __future__ import annotations
 
+import logging
 import requests
+
+_log = logging.getLogger(__name__)
+_PHOTO_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 _BASE = "https://graph.microsoft.com/v1.0"
@@ -76,7 +80,8 @@ def _fetch_memberof_pages(headers: dict) -> tuple[list[dict], list[str]]:
             items.extend(body.get("value", []))
             url = body.get("@odata.nextLink")
         except Exception as exc:
-            errors.append(f"/me/memberOf: {exc}")
+            _log.warning("/me/memberOf: %s", exc)
+            errors.append("/me/memberOf endpoint unavailable")
             break
 
     return items, errors
@@ -106,7 +111,8 @@ def get_profile(access_token: str) -> dict:
         profile["me"] = r.json()
         profile["me"].pop("@odata.context", None)
     except Exception as exc:
-        profile["errors"].append(f"/me: {exc}")
+        _log.warning("/me: %s", exc)
+        profile["errors"].append("/me endpoint unavailable")
 
     # /me/manager — 403/404 expected when no manager is set or not permitted
     try:
@@ -117,7 +123,8 @@ def get_profile(access_token: str) -> dict:
             manager.pop("@odata.context", None)
             profile["manager"] = manager
     except Exception as exc:
-        profile["errors"].append(f"/me/manager: {exc}")
+        _log.warning("/me/manager: %s", exc)
+        profile["errors"].append("/me/manager endpoint unavailable")
 
     # /me/memberOf — groups and directory roles; needs Directory.Read.All for
     # transitive memberships; User.Read gives direct memberships only
@@ -137,8 +144,10 @@ def get_profile(access_token: str) -> dict:
     try:
         r = _get(f"{_BASE}/me/photo/$value", headers)
         if r.status_code == 200:
-            profile["photo"] = r.content
+            ct = r.headers.get("Content-Type", "")
+            if ct.startswith("image/") and len(r.content) <= _PHOTO_MAX_BYTES:
+                profile["photo"] = r.content
     except Exception as exc:
-        profile["errors"].append(f"/me/photo: {exc}")
+        _log.warning("/me/photo: %s", exc)
 
     return profile

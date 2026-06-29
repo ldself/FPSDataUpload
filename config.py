@@ -2,8 +2,14 @@
 from __future__ import annotations
 
 import os
+import re
 
 from dotenv import load_dotenv
+
+_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
 
 
 load_dotenv()
@@ -14,6 +20,10 @@ if _missing:
     raise EnvironmentError(f"Missing required environment variables: {', '.join(_missing)}")
 
 AZURE_TENANT_ID: str = os.environ["AZURE_TENANT_ID"]
+if not _UUID_RE.match(AZURE_TENANT_ID):
+    raise EnvironmentError(
+        "AZURE_TENANT_ID must be a valid UUID (e.g. xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)"
+    )
 AZURE_CLIENT_ID: str = os.environ["AZURE_CLIENT_ID"]
 # Leave unset to use managed identity (preferred on App Service).
 AZURE_CLIENT_SECRET: str | None = os.getenv("AZURE_CLIENT_SECRET") or None

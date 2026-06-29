@@ -1,10 +1,12 @@
 """Streamlit UI — three states: unauthenticated, success, failure."""
 from __future__ import annotations
 
+import logging
 import streamlit as st
-
 import auth
 import graph
+
+_log = logging.getLogger(__name__)
 
 
 st.set_page_config(page_title="Entra Profile", page_icon="🔐", layout="centered")
@@ -17,8 +19,11 @@ auth_error: str | None = params.get("error")
 auth_error_desc: str = params.get("error_description", "")
 
 # ── Process incoming redirect ─────────────────────────────────────────────────
+_GENERIC_AUTH_ERROR = "Authentication failed. Please try again or contact your administrator."
+
 if auth_error:
-    st.session_state["sign_in_error"] = auth_error_desc or auth_error
+    _log.warning("Auth redirect error: %s — %s", auth_error, auth_error_desc)
+    st.session_state["sign_in_error"] = _GENERIC_AUTH_ERROR
     st.query_params.clear()
 elif auth_code and auth_state:
     result = auth.acquire_token(code=auth_code, state=auth_state)
@@ -28,8 +33,8 @@ elif auth_code and auth_state:
             "Sign-in session expired or invalid. Please try signing in again."
         )
     elif "error" in result:
-        desc = result.get("error_description") or result.get("error", "Unknown error")
-        st.session_state["sign_in_error"] = f"Microsoft sign-in error: {desc}"
+        _log.warning("MSAL token error: %s — %s", result.get("error"), result.get("error_description"))
+        st.session_state["sign_in_error"] = _GENERIC_AUTH_ERROR
 
 # ── Route to the correct page ─────────────────────────────────────────────────
 claims = auth.get_user_claims()

@@ -10,7 +10,7 @@ ipython>=8.18.1
 ipykernel>=6.29.5
 
 # Linting/Formatting
-ruff>=0.6.2
+ruff==0.15.20
 black>=24.8.0
 isort>=5.13.2
 
@@ -21,6 +21,9 @@ nbqa>=1.8.7
 # Type Checker
 mypy>=1.11.1
 mypy-extensions>=1.0.0
+
+# Security
+pip-audit>=2.7.3
 
 # Testing
 pytest>=8.3.2
