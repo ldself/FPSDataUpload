@@ -42,22 +42,32 @@ platform passes auth through to the app code.
 
 The auth module exposes a small interface so the UI stays decoupled:
 
-- `get_user_claims()` -> dict of the signed-in user's identity claims
-- `get_graph_token()` -> a Microsoft Graph access token (or None)
+- `get_user_claims(cache_key)` -> dict of the signed-in user's identity claims
+- `get_graph_token(cache_key)` -> a Microsoft Graph access token (or None)
+
+The token cache is per-session: `get_authorization_url()` and `acquire_token()`
+return a `cache_key` that the caller (`app.py`) stores in `st.session_state` and
+passes back into every subsequent auth call, so concurrent users on the same App
+Service instance never share a token cache.
 
 ### MSAL in-app authentication
+
 - Use `msal.ConfidentialClientApplication` with the **OAuth2 authorization code
   flow** only.
 - Authority: `https://login.microsoftonline.com/<TENANT_ID>`.
 - Flow: `get_authorization_request_url` -> capture returned `code` via
   `st.query_params` -> `acquire_token_by_authorization_code`.
 - Use a **state** parameter for CSRF protection and use the MSAL token cache.
-- **Client credential preference order:**
-  1. Federated identity / managed identity
-     (`msal.SystemAssignedManagedIdentity()`) — no stored secret. Requires
-     MSAL Python >= 1.29.
-  2. Client secret from env (Key Vault-backed) — fallback only.
+- **Client credential: managed identity only.** Always authenticate via
+  federated/managed identity (`IDENTITY_ENDPOINT`/`IDENTITY_HEADER` on App
+  Service, or IMDS) — no stored client secret, ever, in any environment. There
+  is intentionally no client-secret fallback path in `auth.py`; do not add one.
+  Requires MSAL Python >= 1.29.
 - **Forbidden flows:** do NOT use username/password (ROPC) or device-code flow.
+
+Since managed identity only resolves on Azure, the live sign-in flow cannot be
+exercised from a local machine. See "Local development" below for what that
+means in practice.
 
 ## Microsoft Graph profile
 
@@ -110,20 +120,34 @@ App Service application settings in Azure. `.env.example` lists keys only.
 |---|---|
 | `AZURE_TENANT_ID` | Entra tenant ID |
 | `AZURE_CLIENT_ID` | App registration client ID |
-| `AZURE_CLIENT_SECRET` | Fallback only; prefer managed identity (leave unset when federated) |
 | `REDIRECT_URI` | e.g. `https://<app>.azurewebsites.net/` (and localhost for dev) |
 | `GRAPH_SCOPES` | space-delimited, default `User.Read` |
+| `APP_RUNTIME` | `azure-app-service` in production (requires App Service's `WEBSITE_INSTANCE_ID`) or `test` for automated tests / local UI work. `config.py` refuses to start otherwise. |
+
+`AZURE_CLIENT_SECRET` is not used — see "Client credential: managed identity
+only" above. Do not reintroduce it as a read config value.
 
 ## Local development
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env        # then fill in real values locally
+cp .env.example .env        # then fill in real values locally, plus APP_RUNTIME=test
 streamlit run app.py
 ```
-Local testing uses a localhost redirect URI (e.g. `http://localhost:8501/`),
-which must also be registered on the app registration in Entra.
+
+Because auth is managed-identity-only, **the live sign-in flow cannot be
+completed on a local machine** — there is no reachable IMDS/App Service
+identity endpoint outside Azure, so `acquire_token()` will fail past the
+redirect step. Local `streamlit run app.py` is for UI layout and
+`graph.py` parsing work, exercised with a manually-obtained token or
+temporarily stubbed claims — not for validating the end-to-end sign-in
+flow. Verify real sign-in by deploying to an Azure dev slot / App Service
+instance where managed identity is actually available.
+
+If a localhost redirect URI (e.g. `http://localhost:8501/`) is exercised
+against real Entra (e.g. from a dev VM with IMDS access), it must also be
+registered on the app registration in Entra.
 
 ## Deployment (App Service + GitHub Actions)
 

@@ -252,12 +252,13 @@ az webapp config appsettings set \
         AZURE_CLIENT_ID="$MSAL_CLIENT_ID" \
         REDIRECT_URI="$APP_URL" \
         GRAPH_SCOPES="User.Read" \
+        APP_RUNTIME="azure-app-service" \
         WEBSITES_PORT=8000 \
         SCM_DO_BUILD_DURING_DEPLOYMENT=true \
         WEBSITES_CONTAINER_START_TIME_LIMIT=1800 \
     --output none
-echo "  Set: AZURE_TENANT_ID, AZURE_CLIENT_ID, REDIRECT_URI, GRAPH_SCOPES"
-echo "  NOTE: AZURE_CLIENT_SECRET is intentionally not set — managed identity is used."
+echo "  Set: AZURE_TENANT_ID, AZURE_CLIENT_ID, REDIRECT_URI, GRAPH_SCOPES, APP_RUNTIME"
+echo "  NOTE: AZURE_CLIENT_SECRET is intentionally never set — managed identity only, no fallback."
 
 az webapp config set \
     --name "$INFRA_APP_NAME" \
@@ -338,13 +339,17 @@ echo "  App URL          : $APP_URL"
 echo "  Resource group   : $INFRA_RESOURCE_GROUP"
 echo "  App Service      : $INFRA_APP_NAME"
 echo ""
-echo "── Values for .env (local development) ────────────────────"
+echo "── Values for .env (local development) ──────────────────────"
 echo "  AZURE_TENANT_ID=$TENANT_ID"
 echo "  AZURE_CLIENT_ID=$MSAL_CLIENT_ID"
 echo "  REDIRECT_URI=http://localhost:8501/"
 echo "  GRAPH_SCOPES=User.Read"
-echo "  AZURE_CLIENT_SECRET=<create a client secret in the Entra portal"
-echo "                       for local dev only; leave unset on App Service>"
+echo "  APP_RUNTIME=test"
+echo ""
+echo "  NOTE: auth is managed-identity-only (no client-secret fallback), so the"
+echo "        live sign-in flow can't complete on a local machine. APP_RUNTIME=test"
+echo "        boots the app locally for UI/graph.py work; verify real sign-in on"
+echo "        the deployed App Service. See CLAUDE.md, 'Local development'."
 echo ""
 if [ "${INFRA_CONFIGURE_GITHUB_OIDC:-false}" = "true" ]; then
     echo "── GitHub repository secrets (Settings → Secrets → Actions) ─"
@@ -358,8 +363,7 @@ if [ "${INFRA_CONFIGURE_GITHUB_OIDC:-false}" = "true" ]; then
     echo ""
 fi
 echo "── Next steps ──────────────────────────────────────────────"
-echo "  1. For local dev: add a client secret to the $INFRA_APP_REGISTRATION_NAME"
-echo "     app registration in the Entra portal and set AZURE_CLIENT_SECRET in .env."
+echo "  1. Copy the values above into your local .env."
 echo "  2. Verify redirect URIs in the Entra portal match your dev and prod URLs."
 if [ "${INFRA_CONFIGURE_GITHUB_OIDC:-false}" = "true" ]; then
     echo "  3. Add the GitHub secrets listed above to your repository."

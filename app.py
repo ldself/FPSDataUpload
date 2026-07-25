@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import logging
+
 import streamlit as st
+
 import auth
 import graph
+
 
 _log = logging.getLogger(__name__)
 
@@ -20,24 +23,29 @@ auth_error_desc: str = params.get("error_description", "")
 
 # ── Process incoming redirect ─────────────────────────────────────────────────
 _GENERIC_AUTH_ERROR = "Authentication failed. Please try again or contact your administrator."
+_AUTH_CACHE_KEY = "auth_cache_key"
 
 if auth_error:
-    _log.warning("Auth redirect error: %s — %s", auth_error, auth_error_desc)
+    _log.warning("Auth redirect error received during sign-in flow")
     st.session_state["sign_in_error"] = _GENERIC_AUTH_ERROR
     st.query_params.clear()
 elif auth_code and auth_state:
-    result = auth.acquire_token(code=auth_code, state=auth_state)
+    result, cache_key = auth.acquire_token(code=auth_code, state=auth_state)
     st.query_params.clear()
     if result is None:
+        st.session_state.pop(_AUTH_CACHE_KEY, None)
         st.session_state["sign_in_error"] = (
             "Sign-in session expired or invalid. Please try signing in again."
         )
     elif "error" in result:
-        _log.warning("MSAL token error: %s — %s", result.get("error"), result.get("error_description"))
+        st.session_state.pop(_AUTH_CACHE_KEY, None)
+        _log.warning("MSAL token error: %s — %s", result.get("error", "unknown_error"))
         st.session_state["sign_in_error"] = _GENERIC_AUTH_ERROR
+    else:
+        st.session_state[_AUTH_CACHE_KEY] = cache_key
 
 # ── Route to the correct page ─────────────────────────────────────────────────
-claims = auth.get_user_claims()
+claims = auth.get_user_claims(st.session_state.get(_AUTH_CACHE_KEY))
 
 if st.session_state.get("sign_in_error"):
     # ── Failure ───────────────────────────────────────────────────────────────
@@ -51,14 +59,15 @@ elif not claims:
     # ── Unauthenticated ───────────────────────────────────────────────────────
     st.title("Welcome")
     st.write("Sign in with your company Microsoft account to view your Entra profile.")
-    sign_in_url = auth.get_authorization_url()
+    sign_in_url, cache_key = auth.get_authorization_url()
+    st.session_state[_AUTH_CACHE_KEY] = cache_key
     st.link_button("Sign in with Microsoft", sign_in_url)
 
 else:
     # ── Authenticated — fetch and render profile ──────────────────────────────
     st.title("Success")
 
-    token = auth.get_graph_token()
+    token = auth.get_graph_token(st.session_state.get(_AUTH_CACHE_KEY))
     if not token:
         st.warning("Signed in, but could not retrieve a Graph token. Try signing in again.")
     else:
@@ -153,7 +162,7 @@ else:
                     st.caption(err)
 
     if st.button("Sign out"):
-        auth.sign_out()
+        auth.sign_out(st.session_state.get(_AUTH_CACHE_KEY))
         for key in list(st.session_state.keys()):
             del st.session_state[key]
         st.rerun()
