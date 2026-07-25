@@ -72,7 +72,6 @@ bash infra/run_local.sh
 |---|---|---|
 | `AZURE_TENANT_ID` | Yes | Entra tenant (directory) ID |
 | `AZURE_CLIENT_ID` | Yes | App registration client ID |
-| `AZURE_CLIENT_SECRET` | No | Client secret — leave unset to use managed identity |
 | `REDIRECT_URI` | Yes | e.g. `http://localhost:8501/` (must be registered in Entra) |
 | `GRAPH_SCOPES` | No | Space-delimited; default `User.Read` |
 
