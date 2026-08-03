@@ -29,7 +29,7 @@ if not _runtime_allowed:
         "Set APP_RUNTIME=test only for automated tests."
     )
 
-_REQUIRED = ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "REDIRECT_URI")
+_REQUIRED = ("AZURE_TENANT_ID", "AZURE_CLIENT_ID", "REDIRECT_URI", "AZURE_ENTRA_GROUP_ID")
 _missing = [k for k in _REQUIRED if not os.getenv(k)]
 if _missing:
     raise EnvironmentError(f"Missing required environment variables: {', '.join(_missing)}")
@@ -41,5 +41,10 @@ if not _UUID_RE.match(AZURE_TENANT_ID):
     )
 AZURE_CLIENT_ID: str = os.environ["AZURE_CLIENT_ID"]
 REDIRECT_URI: str = os.environ["REDIRECT_URI"]
-GRAPH_SCOPES: list[str] = os.getenv("GRAPH_SCOPES", "User.Read").split()
+AZURE_ENTRA_GROUP_ID: str = os.environ["AZURE_ENTRA_GROUP_ID"]
+if not _UUID_RE.match(AZURE_ENTRA_GROUP_ID):
+    raise EnvironmentError(
+        "AZURE_ENTRA_GROUP_ID must be a valid UUID (e.g. xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)"
+    )
+GRAPH_SCOPES: list[str] = os.getenv("GRAPH_SCOPES", "User.Read GroupMember.Read.All").split()
 AUTHORITY: str = f"https://login.microsoftonline.com/{AZURE_TENANT_ID}"

@@ -89,6 +89,13 @@ def _fetch_memberof_pages(headers: dict) -> tuple[list[dict], list[str]]:
     return items, errors
 
 
+def get_member_group_ids(access_token: str) -> tuple[list[str], list[str]]:
+    """Return (group_ids, errors) from /me/memberOf for authorization checks."""
+    headers = {"Authorization": f"Bearer {access_token}"}
+    raw_groups, errors = _fetch_memberof_pages(headers)
+    return [g["id"] for g in raw_groups if g.get("id")], errors
+
+
 def get_profile(access_token: str) -> dict:
     """Return a dict with keys: me, manager, groups, photo (bytes|None), errors.
 

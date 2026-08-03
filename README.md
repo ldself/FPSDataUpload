@@ -15,7 +15,7 @@ directory via MSAL and displays their Microsoft Graph profile.
 - Python 3.11
 - An Azure app registration with:
   - Redirect URI registered (e.g. `http://localhost:8501/` for local dev)
-  - `User.Read` delegated permission (add `Directory.Read.All` for group membership)
+  - `User.Read` and `GroupMember.Read.All` delegated permissions
   - Client secret **or** a system-assigned managed identity with federated credentials
 
 ## Repository Layout
@@ -73,7 +73,8 @@ bash infra/run_local.sh
 | `AZURE_TENANT_ID` | Yes | Entra tenant (directory) ID |
 | `AZURE_CLIENT_ID` | Yes | App registration client ID |
 | `REDIRECT_URI` | Yes | e.g. `http://localhost:8501/` (must be registered in Entra) |
-| `GRAPH_SCOPES` | No | Space-delimited; default `User.Read` |
+| `AZURE_ENTRA_GROUP_ID` | Yes | Object ID of the Entra security group authorized to use the app |
+| `GRAPH_SCOPES` | No | Space-delimited; default `User.Read GroupMember.Read.All` |
 
 On Azure App Service, set these as **Application settings** (not in source).
 
