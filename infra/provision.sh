@@ -9,7 +9,7 @@
 #   - Service principal for that registration
 #   - Federated identity credential: App Service managed identity → app registration
 #     (so the app authenticates to Entra without a client secret)
-#   - Microsoft Graph User.Read delegated permission + admin consent
+#   - Microsoft Graph User.Read + GroupMember.Read.All delegated permissions + admin consent
 #   - App Service application settings (env vars the app reads via config.py)
 #
 # Optionally also creates a second app registration used by GitHub Actions to
@@ -47,6 +47,7 @@ set -a; source "$ENV_FILE"; set +a
 # Microsoft Graph API IDs (stable — do not change)
 GRAPH_APP_ID="00000003-0000-0000-c000-000000000000"
 USER_READ_SCOPE_ID="e1fe6dd8-ba31-4d61-89e7-88639da4683d"
+GROUP_MEMBER_READ_ALL_SCOPE_ID="bc024368-1153-4739-b217-4326f2e966d0"
 
 # =============================================================================
 # PREFLIGHT CHECKS
@@ -73,6 +74,13 @@ fi
 if [ -z "${AZURE_SUBSCRIPTION_ID:-}" ]; then
     AZURE_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
     echo "AZURE_SUBSCRIPTION_ID not set — using current account: $AZURE_SUBSCRIPTION_ID"
+fi
+
+if [ -z "${INFRA_ENTRA_GROUP_ID:-}" ]; then
+    echo "ERROR: INFRA_ENTRA_GROUP_ID not set. Fill it in infra/.env.infra with the"
+    echo "       Object ID of the (already-existing) Entra security group authorized"
+    echo "       to use the app."
+    exit 1
 fi
 
 az account set --subscription "$AZURE_SUBSCRIPTION_ID"
@@ -196,14 +204,14 @@ else
 fi
 
 # =============================================================================
-# MICROSOFT GRAPH API PERMISSIONS (User.Read delegated)
+# MICROSOFT GRAPH API PERMISSIONS (User.Read, GroupMember.Read.All delegated)
 # =============================================================================
 
-echo "=== Microsoft Graph delegated permission: User.Read ==="
+echo "=== Microsoft Graph delegated permissions: User.Read, GroupMember.Read.All ==="
 az ad app permission add \
     --id "$MSAL_CLIENT_ID" \
     --api "$GRAPH_APP_ID" \
-    --api-permissions "${USER_READ_SCOPE_ID}=Scope" \
+    --api-permissions "${USER_READ_SCOPE_ID}=Scope" "${GROUP_MEMBER_READ_ALL_SCOPE_ID}=Scope" \
     --output none 2>/dev/null || true
 
 echo "  Granting admin consent..."
@@ -251,13 +259,14 @@ az webapp config appsettings set \
         AZURE_TENANT_ID="$TENANT_ID" \
         AZURE_CLIENT_ID="$MSAL_CLIENT_ID" \
         REDIRECT_URI="$APP_URL" \
-        GRAPH_SCOPES="User.Read" \
+        AZURE_ENTRA_GROUP_ID="$INFRA_ENTRA_GROUP_ID" \
+        GRAPH_SCOPES="User.Read GroupMember.Read.All" \
         APP_RUNTIME="azure-app-service" \
         WEBSITES_PORT=8000 \
         SCM_DO_BUILD_DURING_DEPLOYMENT=true \
         WEBSITES_CONTAINER_START_TIME_LIMIT=1800 \
     --output none
-echo "  Set: AZURE_TENANT_ID, AZURE_CLIENT_ID, REDIRECT_URI, GRAPH_SCOPES, APP_RUNTIME"
+echo "  Set: AZURE_TENANT_ID, AZURE_CLIENT_ID, REDIRECT_URI, AZURE_ENTRA_GROUP_ID, GRAPH_SCOPES, APP_RUNTIME"
 echo "  NOTE: AZURE_CLIENT_SECRET is intentionally never set — managed identity only, no fallback."
 
 az webapp config set \
@@ -343,7 +352,8 @@ echo "── Values for .env (local development) ──────────�
 echo "  AZURE_TENANT_ID=$TENANT_ID"
 echo "  AZURE_CLIENT_ID=$MSAL_CLIENT_ID"
 echo "  REDIRECT_URI=http://localhost:8501/"
-echo "  GRAPH_SCOPES=User.Read"
+echo "  AZURE_ENTRA_GROUP_ID=$INFRA_ENTRA_GROUP_ID"
+echo "  GRAPH_SCOPES=User.Read GroupMember.Read.All"
 echo "  APP_RUNTIME=test"
 echo ""
 echo "  NOTE: auth is managed-identity-only (no client-secret fallback), so the"
