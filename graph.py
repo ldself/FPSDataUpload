@@ -82,8 +82,9 @@ def _fetch_memberof_pages(headers: dict) -> tuple[list[dict], list[str]]:
             items.extend(body.get("value", []))
             url = body.get("@odata.nextLink")
         except Exception as exc:
-            _log.warning("/me/memberOf: %s", exc)
-            errors.append("/me/memberOf endpoint unavailable")
+            _log.warning("Graph /me request failed; error_type=: %s",
+                        type(exc).__name__
+            )
             break
 
     return items, errors
